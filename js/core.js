@@ -31,10 +31,13 @@
 
   var LEVELS = [
     {
-      id: "hold",
-      name: "The First Echo",
+      id: "first-fall",
+      name: "First Fall",
+      region: "The Fallen Path",
       hint: "Die on the pad. The woods keep that path. You walk the open way.",
       door: "hold",
+      path: "floor",
+      map: { x: 78, y: 300 },
       rows: [
         "##############################",
         "######.........D........######",
@@ -54,10 +57,39 @@
       ],
     },
     {
-      id: "crate",
+      id: "two-stamps",
+      name: "Two Stamps",
+      region: "The Fallen Path",
+      hint: "One body cannot stand in two pits. Stamp the lower pad.",
+      door: "dual-hold",
+      path: "hole",
+      map: { x: 196, y: 248 },
+      rows: [
+        "##############################",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
+        "#####..########HHHHHH#########",
+        "#............................#",
+        "#............................#",
+        "#^...........................#",
+        "##H###########################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+      ],
+    },
+    {
+      id: "borrowed-weight",
       name: "Borrowed Weight",
+      region: "The Thicket",
       hint: "Leave the weight. Take the high path.",
       door: "switch",
+      path: "hole",
+      map: { x: 318, y: 292 },
       rows: [
         "##############################",
         "#...............D............#",
@@ -77,10 +109,39 @@
       ],
     },
     {
-      id: "key-timed",
+      id: "lantern-gate",
+      name: "Lantern Gate",
+      region: "The Hollow",
+      hint: "The copy only brushes the light. Hurry while it lasts.",
+      door: "timed",
+      path: "cliff",
+      map: { x: 438, y: 210 },
+      rows: [
+        "##############################",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
+        "#........#####################",
+        "#............................#",
+        "#............................#",
+        "#^...........................#",
+        "#####TT#######################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+      ],
+    },
+    {
+      id: "door-for-two",
       name: "A Door For Two",
+      region: "The Hollow",
       hint: "Borrow a hand, then hurry.",
       door: "key-timed",
+      path: "cliff",
+      map: { x: 552, y: 262 },
       rows: [
         "##############################",
         "#...............D............#",
@@ -91,6 +152,58 @@
         "#............................#",
         "#^K..........................#",
         "#TT###########################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+      ],
+    },
+    {
+      id: "parked-light",
+      name: "Parked Light",
+      region: "Root Maze",
+      hint: "Park the box. Take the key on the same fall.",
+      door: "key-switch",
+      path: "hole",
+      map: { x: 672, y: 188 },
+      rows: [
+        "##############################",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
+        "#####..#######################",
+        "#............................#",
+        "#............................#",
+        "#............................#",
+        "#....CK......................#",
+        "#########...##...............#",
+        "#............................#",
+        "#^.......^K^................^#",
+        "#........SS###################",
+        "##############################",
+        "##############################",
+      ],
+    },
+    {
+      id: "way-out",
+      name: "The Way Out",
+      region: "The Edge",
+      hint: "The copy holds the pit. You strike the clock.",
+      door: "hold-timed",
+      path: "hole",
+      map: { x: 812, y: 236 },
+      rows: [
+        "##############################",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
+        "#####..########TT#############",
+        "#............................#",
+        "#............................#",
+        "#^...........................#",
+        "##H###########################",
         "##############################",
         "##############################",
         "##############################",
@@ -271,8 +384,11 @@
     return {
       id: level.id,
       name: level.name,
+      region: level.region,
       hint: level.hint,
       doorMode: level.door,
+      path: level.path,
+      map: level.map,
       solid: solid,
       door: door,
       doors: doorClusters(door),
@@ -476,6 +592,15 @@
     return false;
   }
 
+  function allPadGroupsPressed(rects, bodies) {
+    var groups = mergePadRects(rects);
+    if (groups.length < 2) return false;
+    for (var i = 0; i < groups.length; i++) {
+      if (!someoneOn([groups[i]], bodies)) return false;
+    }
+    return true;
+  }
+
   function ghostBody(game) {
     if (!game.ghost) return null;
     return {
@@ -508,11 +633,19 @@
       }
     }
 
-    if (world.parsed.doorMode === "hold") world.doorOpen = world.holdPressed;
-    else if (world.parsed.doorMode === "switch")
-      world.doorOpen = world.switchPressed;
-    else if (world.parsed.doorMode === "key-timed") {
+    var mode = world.parsed.doorMode;
+    if (mode === "hold") world.doorOpen = world.holdPressed;
+    else if (mode === "switch") world.doorOpen = world.switchPressed;
+    else if (mode === "key-timed") {
       world.doorOpen = world.keyCollected && world.timedTimer > 0;
+    } else if (mode === "dual-hold") {
+      world.doorOpen = allPadGroupsPressed(world.parsed.holdPads, bodies);
+    } else if (mode === "timed") {
+      world.doorOpen = world.timedTimer > 0;
+    } else if (mode === "key-switch") {
+      world.doorOpen = world.keyCollected && world.switchPressed;
+    } else if (mode === "hold-timed") {
+      world.doorOpen = world.holdPressed && world.timedTimer > 0;
     }
   }
 
@@ -601,7 +734,7 @@
       crate.y += crate.vy;
       var before = crate.vy;
       resolveAxis(game.world, crate, "y", true);
-      if (crate.grounded || crate.vy === 0 && before > 0) crate.vx *= 0.6;
+      if (crate.grounded || (crate.vy === 0 && before > 0)) crate.vx *= 0.6;
       if (Math.abs(crate.vx) < 0.12) crate.vx = 0;
     }
     var ghost = ghostBody(game);
@@ -645,6 +778,13 @@
 
   function playerScreenX(game) {
     return game.player.x + game.player.w / 2 - game.camera.x;
+  }
+
+  function findLevelIndex(id) {
+    for (var i = 0; i < LEVELS.length; i++) {
+      if (LEVELS[i].id === id) return i;
+    }
+    return -1;
   }
 
   function createGame() {
@@ -752,6 +892,7 @@
     CAMERA_FOCUS_X: CAMERA_FOCUS_X,
     PLAYER_W: PLAYER_W,
     PLAYER_H: PLAYER_H,
+    JUMP_VEL: JUMP_VEL,
     TIMED_PAD_FRAMES: TIMED_PAD_FRAMES,
     LEVELS: LEVELS,
     aabb: aabb,
@@ -765,6 +906,8 @@
     ghostBody: ghostBody,
     playerScreenX: playerScreenX,
     steerInput: steerInput,
+    findLevelIndex: findLevelIndex,
+    allPadGroupsPressed: allPadGroupsPressed,
     TUTORIAL_BEATS: {
       move: "Arrows / WASD move · Space / W / Up jump",
       die: "Walk onto the pad, then into the thorns. Die to stamp a ghost.",

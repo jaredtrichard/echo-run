@@ -1,7 +1,7 @@
 {
-  "name": "echo-run",
+  "name": "woods-escape",
   "version": "1.0.0",
-  "description": "A two-pass ghost puzzle-platformer",
+  "description": "A woods escape: two-pass ghost puzzle-platformer",
   "scripts": {
     "test": "node tests/ghost.test.js"
   }
