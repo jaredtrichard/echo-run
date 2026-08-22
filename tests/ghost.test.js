@@ -5,6 +5,8 @@ const {
   createGame,
   LEVELS,
   TILE,
+  COLS,
+  ROWS,
   aabb,
   ghostBody,
   isSolidTile,
@@ -237,6 +239,51 @@ test("timed hold pad stays active after leaving, then expires", () => {
   assert.strictEqual(game.world.doorOpen, false);
 });
 
+function standingOnClosedDoor(game) {
+  if (game.world.doorOpen) return false;
+  const p = game.player;
+  if (!p.grounded) return false;
+  const door = game.world.parsed.door;
+  const feet = p.y + p.h;
+  for (let ty = 0; ty < ROWS; ty++) {
+    for (let tx = 0; tx < COLS; tx++) {
+      if (!door[ty][tx]) continue;
+      const top = ty * TILE;
+      const left = tx * TILE;
+      const onTop = Math.abs(feet - top) <= 2;
+      const overlapX = p.x + p.w > left && p.x < left + TILE;
+      if (onTop && overlapX) return true;
+    }
+  }
+  return false;
+}
+
+function firstPassVault(room, jumpWhen) {
+  const game = createGame();
+  game.loadRoom(room);
+  let landed = false;
+  for (let i = 0; i < 500; i++) {
+    game.setInput({
+      left: false,
+      right: true,
+      jump: jumpWhen(game),
+    });
+    game.step();
+    if (game.world.doorOpen) {
+      return { result: "door-opened", game: game };
+    }
+    if (game.roomComplete) {
+      return { result: "exit", game: game };
+    }
+    if (standingOnClosedDoor(game)) {
+      landed = true;
+      break;
+    }
+    if (game.justDied || game.player.y > 8 * TILE) break;
+  }
+  return { result: landed ? "landed" : "blocked", game: game };
+}
+
 test("room 2 and 3 cannot reach the exit on a first pass along the top", () => {
   for (const room of [1, 2]) {
     const game = createGame();
@@ -246,6 +293,59 @@ test("room 2 and 3 cannot reach the exit on a first pass along the top", () => {
     hold(game, { left: false, right: true, jump: true }, 8);
     hold(game, { left: false, right: true, jump: false }, 250);
     assert.strictEqual(game.roomComplete, false, "room " + room + " first pass");
+  }
+});
+
+test("rooms 2 and 3 closed doors cannot be vaulted or landed on", () => {
+  const jumpPlans = [
+    function holdJump() {
+      return true;
+    },
+    function gapJump(game) {
+      return (
+        game.player.grounded &&
+        game.player.x > 8.4 * TILE &&
+        game.player.x < 11 * TILE
+      );
+    },
+    function gapThenVault(game) {
+      if (!game.player.grounded) return false;
+      const x = game.player.x;
+      if (x > 8.4 * TILE && x < 10 * TILE) return true;
+      if (x > 13 * TILE && x < 18 * TILE) return true;
+      return false;
+    },
+  ];
+  for (let x = 64; x <= 352; x += 8) {
+    jumpPlans.push(
+      (function (at) {
+        return function jumpFrom(game) {
+          return (
+            game.player.grounded && game.player.x >= at && game.player.x < at + 12
+          );
+        };
+      })(x)
+    );
+  }
+  for (const room of [1, 2]) {
+    for (let i = 0; i < jumpPlans.length; i++) {
+      const attempt = firstPassVault(room, jumpPlans[i]);
+      assert.notStrictEqual(
+        attempt.result,
+        "exit",
+        "room " + room + " first-pass vault reached the exit"
+      );
+      assert.notStrictEqual(
+        attempt.result,
+        "landed",
+        "room " + room + " first-pass vault landed on the closed door"
+      );
+      assert.notStrictEqual(
+        attempt.result,
+        "door-opened",
+        "room " + room + " door opened without a ghost"
+      );
+    }
   }
 });
 
