@@ -16,7 +16,6 @@
   var mist = [];
   var fireflies = [];
   var time = 0;
-  var roomIntro = 0;
   var completeTimer = 0;
 
   for (var i = 0; i < 18; i++) {
@@ -66,14 +65,12 @@
     if (screen === "title") {
       screen = "play";
       fade = 1;
-      roomIntro = 140;
       return;
     }
     if (screen === "win" && (e.code === "Enter" || e.code === "Space")) {
       game.loadRoom(0);
       screen = "play";
       fade = 1;
-      roomIntro = 140;
       completeTimer = 0;
     }
   });
@@ -92,7 +89,6 @@
     if (screen === "title") {
       screen = "play";
       fade = 1;
-      roomIntro = 140;
     }
   });
   canvas.focus();
@@ -113,7 +109,7 @@
     }
   }
 
-  function drawSky() {
+  function drawSkyFill() {
     var g = ctx.createLinearGradient(0, 0, 0, ER.HEIGHT);
     g.addColorStop(0, "#0b1020");
     g.addColorStop(0.45, "#121a2b");
@@ -129,8 +125,9 @@
     ctx.beginPath();
     ctx.arc(772, 52, 22, 0, Math.PI * 2);
     ctx.fill();
+  }
 
-    drawTrees();
+  function drawMist() {
     for (var i = 0; i < mist.length; i++) {
       var m = mist[i];
       m.x += m.s;
@@ -140,6 +137,9 @@
       ctx.ellipse(m.x, m.y + Math.sin(time / 70 + i) * 6, m.w, m.h, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawFireflies() {
     for (var j = 0; j < fireflies.length; j++) {
       var fl = fireflies[j];
       fl.p += 0.02;
@@ -151,6 +151,13 @@
       ctx.arc(x, y, fl.r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function drawSky() {
+    drawSkyFill();
+    drawTrees();
+    drawMist();
+    drawFireflies();
   }
 
   function drawTrees() {
@@ -460,7 +467,7 @@
     ctx.textAlign = "center";
     ctx.font = "15px Georgia, serif";
     var w = Math.min(ER.WIDTH - 40, ctx.measureText(text).width + 28);
-    var y = roomIntro > 0 ? 132 : 52;
+    var y = 52;
     ctx.fillStyle =
       beat === "go" ? "rgba(20, 40, 24, 0.72)" : "rgba(10, 14, 18, 0.7)";
     roundRect(ER.WIDTH / 2 - w / 2, y, w, 28, 6);
@@ -562,13 +569,17 @@
         } else {
           game.loadRoom(game.roomIndex + 1);
           fade = 1;
-          roomIntro = 140;
           lastDoorOpen = false;
           lastComplete = false;
         }
       }
     }
-    if (roomIntro > 0) roomIntro--;
+  }
+
+  function applyWorldCamera() {
+    var z = ER.WIDTH / ER.VIEW_W;
+    ctx.scale(z, z);
+    ctx.translate(-game.camera.x, -game.camera.y);
   }
 
   function renderPlay() {
@@ -576,28 +587,25 @@
     var sy = (Math.random() - 0.5) * shake;
     ctx.save();
     ctx.translate(sx, sy);
-    drawSky();
+    drawSkyFill();
+    ctx.save();
+    applyWorldCamera();
+    drawTrees();
+    drawFireflies();
     drawTiles();
     drawTrail();
     if (game.ghost) drawKid(game.ghost, true);
     drawKid(game.player, false);
     drawParticles();
-    drawHud();
-    drawTutorial();
-    if (roomIntro > 0) {
-      ctx.fillStyle = "rgba(8,10,14," + Math.min(0.45, roomIntro / 180) + ")";
-      ctx.fillRect(0, 70, ER.WIDTH, 54);
-      ctx.fillStyle = "#e6eedf";
-      ctx.font = "22px Georgia, serif";
-      ctx.textAlign = "center";
-      ctx.fillText(game.world.parsed.name, ER.WIDTH / 2, 104);
-      ctx.textAlign = "left";
-    }
+    ctx.restore();
+    drawMist();
     if (fade > 0) {
       ctx.fillStyle = "rgba(6,8,12," + fade + ")";
       ctx.fillRect(0, 0, ER.WIDTH, ER.HEIGHT);
     }
     ctx.restore();
+    drawHud();
+    drawTutorial();
   }
 
   function tick(now) {

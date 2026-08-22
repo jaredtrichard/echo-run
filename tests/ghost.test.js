@@ -13,6 +13,9 @@ const {
   parseLevel,
   TIMED_PAD_FRAMES,
   mergePadRects,
+  VIEW_W,
+  CAMERA_FOCUS_X,
+  playerScreenX,
 } = require("../js/core.js");
 
 let passed = 0;
@@ -717,6 +720,56 @@ test("rooms 2 and 3 return jumps cannot climb to the exit on the first life", ()
     assert.strictEqual(climbed, false, "room 3 jump must not land on the cliff");
     assert.strictEqual(game.roomComplete, false);
   }
+});
+
+test("camera stays idle until the first key", () => {
+  const game = createGame();
+  assert.strictEqual(game.camera.tracking, false);
+  const x0 = game.camera.x;
+  const y0 = game.camera.y;
+  hold(game, { left: false, right: false, jump: false }, 45);
+  assert.strictEqual(game.camera.tracking, false);
+  assert.strictEqual(game.camera.x, x0);
+  assert.strictEqual(game.camera.y, y0);
+  assert.strictEqual(game.tutorialBeat(), "move");
+});
+
+test("after input, player x on screen stays near the left third", () => {
+  const game = createGame();
+  hold(game, { left: false, right: true, jump: false }, 12);
+  assert.strictEqual(game.camera.tracking, true);
+  let screenX = playerScreenX(game);
+  assert.ok(
+    Math.abs(screenX - CAMERA_FOCUS_X) < 2,
+    "expected left-third framing, got " + screenX
+  );
+  assert.ok(
+    Math.abs(screenX - VIEW_W / 2) > VIEW_W * 0.12,
+    "player must not sit in the dead center"
+  );
+  const xAtArm = game.camera.x;
+  hold(game, { left: false, right: true, jump: false }, 40);
+  assert.ok(game.camera.x > xAtArm, "camera should track after the first key");
+  screenX = playerScreenX(game);
+  assert.ok(
+    Math.abs(screenX - CAMERA_FOCUS_X) < 2,
+    "player should stay near the left third while moving"
+  );
+});
+
+test("new rooms freeze the camera until the next key", () => {
+  const game = createGame();
+  hold(game, { left: false, right: true, jump: false }, 8);
+  assert.strictEqual(game.camera.tracking, true);
+  game.loadRoom(1);
+  assert.strictEqual(game.camera.tracking, false);
+  const x0 = game.camera.x;
+  hold(game, { left: false, right: false, jump: false }, 20);
+  assert.strictEqual(game.camera.tracking, false);
+  assert.strictEqual(game.camera.x, x0);
+  hold(game, { left: false, right: true, jump: false }, 20);
+  assert.strictEqual(game.camera.tracking, true);
+  assert.ok(Math.abs(playerScreenX(game) - CAMERA_FOCUS_X) < 2);
 });
 
 console.log("\n" + passed + " tests passed");

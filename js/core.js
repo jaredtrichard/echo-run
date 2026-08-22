@@ -24,6 +24,10 @@
   var COYOTE_FRAMES = 6;
   var JUMP_BUFFER = 8;
   var TIMED_PAD_FRAMES = 300;
+  var VIEW_W = 20 * TILE;
+  var VIEW_H = 10 * TILE;
+  var CAMERA_FOCUS_X = VIEW_W / 3;
+  var CAMERA_FOOT_Y = VIEW_H * 0.78;
 
   var LEVELS = [
     {
@@ -607,6 +611,42 @@
     }
   }
 
+  function steerInput(input) {
+    return !!(input && (input.left || input.right || input.jump));
+  }
+
+  function clampCamera(x, y) {
+    return {
+      x: Math.max(0, Math.min(WIDTH - VIEW_W, x)),
+      y: Math.max(0, Math.min(HEIGHT - VIEW_H, y)),
+    };
+  }
+
+  function cameraTarget(player) {
+    return clampCamera(
+      player.x + player.w / 2 - CAMERA_FOCUS_X,
+      player.y + player.h - CAMERA_FOOT_Y
+    );
+  }
+
+  function snapCameraToPlayer(game) {
+    var t = cameraTarget(game.player);
+    game.camera.x = t.x;
+    game.camera.y = t.y;
+  }
+
+  function updateCamera(game) {
+    if (!game.camera.tracking) {
+      if (steerInput(game.input)) game.camera.tracking = true;
+      else return;
+    }
+    snapCameraToPlayer(game);
+  }
+
+  function playerScreenX(game) {
+    return game.player.x + game.player.w / 2 - game.camera.x;
+  }
+
   function createGame() {
     var game = {
       roomIndex: 0,
@@ -615,6 +655,7 @@
       ghost: null,
       recording: [],
       input: { left: false, right: false, jump: false },
+      camera: { x: 0, y: 0, tracking: false },
       roomComplete: false,
       won: false,
       deaths: 0,
@@ -632,6 +673,8 @@
       game.won = false;
       game.justDied = false;
       game.tick = 0;
+      game.camera.tracking = false;
+      snapCameraToPlayer(game);
     };
 
     game.setInput = function (input) {
@@ -647,6 +690,7 @@
       resetWorld(game.world);
       game.player = spawnPlayer(game.world.parsed.spawn);
       game.justDied = true;
+      if (game.camera.tracking) snapCameraToPlayer(game);
     };
 
     game.step = function () {
@@ -670,6 +714,7 @@
         game.kill();
         return;
       }
+      updateCamera(game);
       if (aabb(game.player, game.world.parsed.exit)) {
         game.roomComplete = true;
         if (game.roomIndex >= LEVELS.length - 1) game.won = true;
@@ -685,7 +730,7 @@
       if (game.roomIndex !== 0) return null;
       if (game.roomComplete) return "go";
       if (!game.ghost) {
-        if (game.recording.length < 18) return "move";
+        if (!game.camera.tracking) return "move";
         return "die";
       }
       if (!game.world.doorOpen) return "wait";
@@ -702,6 +747,9 @@
     ROWS: ROWS,
     WIDTH: WIDTH,
     HEIGHT: HEIGHT,
+    VIEW_W: VIEW_W,
+    VIEW_H: VIEW_H,
+    CAMERA_FOCUS_X: CAMERA_FOCUS_X,
     PLAYER_W: PLAYER_W,
     PLAYER_H: PLAYER_H,
     TIMED_PAD_FRAMES: TIMED_PAD_FRAMES,
@@ -715,6 +763,8 @@
     isSolidTile: isSolidTile,
     actorHitsSolid: actorHitsSolid,
     ghostBody: ghostBody,
+    playerScreenX: playerScreenX,
+    steerInput: steerInput,
     TUTORIAL_BEATS: {
       move: "Arrows / WASD move · Space / W / Up jump",
       die: "Walk onto the pad, then into the thorns. Die to stamp a ghost.",
