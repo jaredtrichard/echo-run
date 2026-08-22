@@ -15,9 +15,9 @@ Open `index.html` in a browser. No build step, no backend.
 
 Each of the three rooms is unwinnable alone.
 
-1. **The First Echo** — a short on-screen tutorial. The HOLD pad opens the gate only while someone is on it. Walk into the thorns while standing on the pad. Your ghost stays. Use the open path.
-2. **Borrowed Weight** — drop through the hole onto a crate ledge. Push the box so it falls onto the CRATE switch, then die. The ghost repeats the shove. Take the high path through the gate.
-3. **A Door For Two** — a cliff, not another pit. The key is just an object on a path you cannot take while winning. The TIME pad only keeps the gate for a few seconds. Stamp a ghost that touches both, then race the ticking readout.
+1. **The First Echo** — a short on-screen tutorial. Walk onto the pad, then into the thorns. Your ghost stays on that path. Use the open way.
+2. **Borrowed Weight** — drop through the hole, park the box on the switch, then die. The ghost repeats the shove. Take the high path.
+3. **A Door For Two** — a cliff, not another pit. The key is just an object on a path you cannot take while winning. The timed pad only keeps the gate for a few seconds. Stamp a ghost that touches both, then race home.
 
 The ghost is pass-through: you cannot stand or jump on it. It has no inventory. It still presses switches, pushes crates, and touches keys the same way you did.
 

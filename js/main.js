@@ -201,50 +201,34 @@
             ctx.fillRect(px + 6, py + 8, 8, 5);
           }
         }
-        if (parsed.door[y][x] && !world.doorOpen) {
-          ctx.fillStyle = "#3a221c";
-          ctx.fillRect(px + 4, py, 24, ER.TILE);
-          ctx.fillStyle = "#6a3b2a";
-          ctx.fillRect(px + 8, py + 6, 16, 8);
-          ctx.fillStyle = "#c9a05a";
-          ctx.fillRect(px + 18, py + 14, 4, 4);
-        } else if (parsed.door[y][x] && world.doorOpen) {
-          var openGlow =
-            0.12 + Math.sin(time / 10) * 0.05;
-          ctx.fillStyle = "rgba(180, 255, 170," + openGlow + ")";
-          ctx.fillRect(px + 2, py, 28, ER.TILE);
-          ctx.fillStyle = "rgba(230, 255, 200, 0.18)";
-          ctx.fillRect(px + 12, py, 8, ER.TILE);
-        }
       }
     }
 
+    drawDoors();
     drawPads(
       parsed.holdPads,
-      "HOLD",
       game.world.holdPressed,
       "#7dffb0",
       "rgba(70, 160, 110, 0.95)",
-      "120, 255, 180"
+      "120, 255, 180",
+      false
     );
     drawPads(
       parsed.switches,
-      "CRATE",
       game.world.switchPressed,
       "#ffd56a",
       "rgba(140, 110, 50, 0.95)",
-      "255, 210, 90"
+      "255, 210, 90",
+      false
     );
     drawPads(
       parsed.timedPads,
-      "TIME",
       game.world.timedTimer > 0,
       "#ff9a4a",
       "rgba(160, 80, 40, 0.95)",
-      "255, 150, 70"
+      "255, 150, 70",
+      true
     );
-    drawPadBeams();
-    drawDoorReadout();
 
     for (var s = 0; s < parsed.spikes.length; s++) {
       var sp = parsed.spikes[s];
@@ -272,11 +256,6 @@
       ctx.moveTo(crate.x + crate.w - 4, crate.y + 4);
       ctx.lineTo(crate.x + 4, crate.y + crate.h - 4);
       ctx.stroke();
-      ctx.fillStyle = "#f0d9a0";
-      ctx.font = "bold 9px Georgia, serif";
-      ctx.textAlign = "center";
-      ctx.fillText("BOX", crate.x + crate.w / 2, crate.y - 4);
-      ctx.textAlign = "left";
     }
 
     for (var n = 0; n < world.keys.length; n++) {
@@ -310,162 +289,85 @@
     ctx.fillRect(ex.x + 12, ex.y + 6, 8, 20);
   }
 
-  function padCenter(list) {
-    if (!list.length) return null;
-    var x = 0;
-    var y = 0;
-    for (var i = 0; i < list.length; i++) {
-      x += list[i].x + list[i].w / 2;
-      y += list[i].y + 8;
-    }
-    return { x: x / list.length, y: y / list.length };
-  }
-
   function doorBounds() {
-    var door = game.world.parsed.door;
-    var minX = 1e9;
-    var minY = 1e9;
-    var maxX = 0;
-    var maxY = 0;
-    var found = false;
-    for (var y = 0; y < ER.ROWS; y++) {
-      for (var x = 0; x < ER.COLS; x++) {
-        if (!door[y][x]) continue;
-        found = true;
-        minX = Math.min(minX, x * ER.TILE);
-        minY = Math.min(minY, y * ER.TILE);
-        maxX = Math.max(maxX, x * ER.TILE + ER.TILE);
-        maxY = Math.max(maxY, y * ER.TILE + ER.TILE);
-      }
-    }
-    if (!found) return null;
-    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    var doors = game.world.parsed.doors;
+    if (doors && doors.length) return doors[0];
+    return null;
   }
 
-  function drawPads(list, label, active, lit, plate, glowRgb) {
-    for (var i = 0; i < list.length; i++) {
-      var r = list[i];
+  function drawDoors() {
+    var doors = game.world.parsed.doors || [];
+    var open = game.world.doorOpen;
+    for (var i = 0; i < doors.length; i++) {
+      var d = doors[i];
+      var w = 22;
+      var x = d.x + (d.w - w) / 2;
+      var y = d.y;
+      var h = d.h;
+      if (open) {
+        var glow = 0.1 + Math.sin(time / 10) * 0.04;
+        ctx.fillStyle = "rgba(180, 255, 170," + glow + ")";
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = "rgba(230, 255, 200, 0.22)";
+        ctx.fillRect(x + w / 2 - 3, y, 6, h);
+        ctx.fillStyle = "rgba(42, 28, 22, 0.7)";
+        ctx.fillRect(x, y, 3, h);
+        ctx.fillRect(x + w - 3, y, 3, h);
+        continue;
+      }
+      ctx.fillStyle = "#24140f";
+      ctx.fillRect(x - 2, y, w + 4, h);
+      ctx.fillStyle = "#4a2c22";
+      ctx.fillRect(x, y + 2, w, h - 4);
+      ctx.fillStyle = "#3a221c";
+      var split = y + Math.floor(h * 0.46);
+      ctx.fillRect(x + 3, y + 8, w - 6, split - y - 12);
+      ctx.fillRect(x + 3, split + 4, w - 6, y + h - 10 - (split + 4));
+      ctx.fillStyle = "#c9a05a";
+      ctx.beginPath();
+      ctx.arc(x + w - 6, split + 2, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPads(list, active, lit, plate, glowRgb, timed) {
+    var groups = ER.mergePadRects(list);
+    for (var i = 0; i < groups.length; i++) {
+      var r = groups[i];
+      var pw = Math.max(16, r.w - 12);
+      var ph = 7;
+      var px = r.x + (r.w - pw) / 2;
+      var py = r.y + 5;
       if (active) {
         var bloom = ctx.createRadialGradient(
-          r.x + r.w / 2,
-          r.y + 8,
-          4,
-          r.x + r.w / 2,
-          r.y + 8,
-          42
+          px + pw / 2,
+          py + 3,
+          2,
+          px + pw / 2,
+          py + 3,
+          16
         );
-        bloom.addColorStop(0, "rgba(" + glowRgb + ",0.5)");
+        bloom.addColorStop(0, "rgba(" + glowRgb + ",0.45)");
         bloom.addColorStop(1, "rgba(" + glowRgb + ",0)");
         ctx.fillStyle = bloom;
         ctx.beginPath();
-        ctx.arc(r.x + r.w / 2, r.y + 6, 42, 0, Math.PI * 2);
+        ctx.arc(px + pw / 2, py + 3, 16, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = plate;
-      roundRect(r.x + 2, r.y + 10, r.w - 4, 20, 5);
+      roundRect(px, py, pw, ph + 3, 3);
       ctx.fill();
       ctx.fillStyle = active ? lit : "rgba(255,255,255,0.16)";
-      roundRect(r.x + 6, r.y + 14, r.w - 12, 8, 3);
+      roundRect(px + 3, py + 2, pw - 6, 5, 2);
       ctx.fill();
-      if (active) {
-        ctx.fillStyle = "#fff8d0";
-        ctx.fillRect(r.x + 10, r.y + 16, r.w - 20, 3);
+      if (timed && game.world.timedTimer > 0) {
+        var t = game.world.timedTimer / ER.TIMED_PAD_FRAMES;
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.fillRect(px, py - 6, pw, 3);
+        ctx.fillStyle = lit;
+        ctx.fillRect(px, py - 6, pw * t, 3);
       }
     }
-    if (!list.length) return;
-    var c = padCenter(list);
-    ctx.save();
-    ctx.font = "bold 11px Georgia, serif";
-    ctx.textAlign = "center";
-    ctx.fillStyle = active ? lit : "rgba(230, 230, 210, 0.85)";
-    ctx.shadowColor = active ? lit : "rgba(0,0,0,0.8)";
-    ctx.shadowBlur = active ? 12 : 4;
-    ctx.fillText(label, c.x, c.y - 10);
-    if (label === "TIME" && game.world.timedTimer > 0) {
-      var t = game.world.timedTimer / ER.TIMED_PAD_FRAMES;
-      ctx.fillStyle = "rgba(0,0,0,0.45)";
-      ctx.fillRect(c.x - 22, c.y - 28, 44, 6);
-      ctx.fillStyle = lit;
-      ctx.fillRect(c.x - 22, c.y - 28, 44 * t, 6);
-    }
-    ctx.restore();
-  }
-
-  function drawPadBeams() {
-    var parsed = game.world.parsed;
-    var door = doorBounds();
-    if (!door) return;
-    var beams = [];
-    if (parsed.holdPads.length) {
-      beams.push({
-        from: padCenter(parsed.holdPads),
-        on: game.world.holdPressed,
-        color: "120, 255, 170",
-      });
-    }
-    if (parsed.switches.length) {
-      beams.push({
-        from: padCenter(parsed.switches),
-        on: game.world.switchPressed,
-        color: "255, 210, 90",
-      });
-    }
-    if (parsed.timedPads.length) {
-      beams.push({
-        from: padCenter(parsed.timedPads),
-        on: game.world.timedTimer > 0,
-        color: "255, 150, 70",
-      });
-    }
-    var tx = door.x + door.w / 2;
-    var ty = door.y + door.h / 2;
-    for (var i = 0; i < beams.length; i++) {
-      var b = beams[i];
-      if (!b.from) continue;
-      ctx.strokeStyle = b.on
-        ? "rgba(" + b.color + ",0.55)"
-        : "rgba(" + b.color + ",0.12)";
-      ctx.lineWidth = b.on ? 3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(b.from.x, b.from.y);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-    }
-  }
-
-  function doorReadoutText() {
-    var world = game.world;
-    var mode = world.parsed.doorMode;
-    if (world.doorOpen) {
-      if (mode === "key-timed") {
-        return "OPEN " + (world.timedTimer / 60).toFixed(1) + "s";
-      }
-      return "OPEN";
-    }
-    if (mode === "hold") return "HOLD PAD";
-    if (mode === "switch") return "NEEDS CRATE";
-    return "KEY + TIME";
-  }
-
-  function drawDoorReadout() {
-    var door = doorBounds();
-    if (!door) return;
-    var open = game.world.doorOpen;
-    var label = doorReadoutText();
-    var x = door.x + door.w / 2;
-    var y = Math.max(48, door.y - 8);
-    ctx.save();
-    ctx.font = "bold 12px Georgia, serif";
-    var w = Math.max(86, ctx.measureText(label).width + 16);
-    ctx.fillStyle = open ? "rgba(40, 70, 40, 0.82)" : "rgba(40, 22, 18, 0.82)";
-    roundRect(x - w / 2, y - 16, w, 20, 4);
-    ctx.fill();
-    ctx.strokeStyle = open ? "rgba(170, 255, 180, 0.9)" : "rgba(200, 140, 90, 0.7)";
-    ctx.stroke();
-    ctx.fillStyle = open ? "#d8ffd4" : "#f0d2a8";
-    ctx.textAlign = "center";
-    ctx.fillText(label, x, y - 2);
-    ctx.restore();
   }
 
   function drawKid(body, ghost) {
@@ -538,18 +440,11 @@
       108,
       23
     );
-    var status = game.ghost
-      ? "A pale path is stamped. Die again to overwrite it."
-      : "No ghost yet. The woods keep only a death.";
-    var gate = doorReadoutText();
+    var status = game.ghost ? "Last death walks." : "No echo yet.";
     ctx.fillStyle = "rgba(8, 10, 16, 0.45)";
     ctx.fillRect(0, ER.HEIGHT - 28, ER.WIDTH, 28);
     ctx.fillStyle = "#c5d0b8";
     ctx.fillText(parsed.hint, 16, ER.HEIGHT - 10);
-    ctx.fillStyle = game.world.doorOpen
-      ? "rgba(170, 255, 180, 0.95)"
-      : "rgba(230, 190, 140, 0.95)";
-    ctx.fillText("Gate  " + gate, 430, 23);
     ctx.fillStyle = game.ghost
       ? "rgba(170, 200, 230, 0.95)"
       : "rgba(200, 170, 140, 0.9)";
@@ -572,15 +467,6 @@
     ctx.fill();
     ctx.fillStyle = beat === "go" ? "#d8ffd0" : "#e6eedf";
     ctx.fillText(text, ER.WIDTH / 2, y + 19);
-
-    if (beat === "die" || beat === "move") {
-      ctx.font = "bold 12px Georgia, serif";
-      ctx.fillStyle = "rgba(220, 230, 210, 0.85)";
-      ctx.fillText("DIE", 40, 300);
-      ctx.fillText("HOLD", 180, 300);
-      ctx.fillText("GATE", ER.WIDTH / 2, 140);
-      ctx.fillText("OUT", 820, 300);
-    }
     ctx.restore();
   }
 

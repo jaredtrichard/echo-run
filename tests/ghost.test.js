@@ -12,6 +12,7 @@ const {
   isSolidTile,
   parseLevel,
   TIMED_PAD_FRAMES,
+  mergePadRects,
 } = require("../js/core.js");
 
 let passed = 0;
@@ -46,11 +47,26 @@ test("levels parse as one-screen rooms", () => {
     assert.ok(parsed.spawn);
     assert.ok(parsed.exit);
     assert.ok(parsed.door);
+    assert.strictEqual(parsed.doors.length, 1, level.id + " has one door");
+    assert.strictEqual(parsed.doors[0].tw, 1, level.id + " door is one column");
+    assert.ok(parsed.doors[0].th >= 3, level.id + " door is tall");
+    level.rows.forEach((row, y) => {
+      const doors = (row.match(/D/g) || []).length;
+      assert.ok(doors <= 1, level.id + " row " + y + " stacks door tiles");
+    });
   });
-  assert.strictEqual(parseLevel(LEVELS[0]).holdPads.length > 0, true);
-  assert.strictEqual(parseLevel(LEVELS[1]).crateSpawns.length > 0, true);
-  assert.ok(parseLevel(LEVELS[2]).keys.length > 0);
-  assert.ok(parseLevel(LEVELS[2]).timedPads.length > 0);
+  const room1 = parseLevel(LEVELS[0]);
+  assert.ok(room1.holdPads.length > 0);
+  assert.ok(room1.holdPads.length <= 2, "room 1 pad is small");
+  assert.strictEqual(mergePadRects(room1.holdPads).length, 1);
+  const room2 = parseLevel(LEVELS[1]);
+  assert.ok(room2.crateSpawns.length > 0);
+  assert.ok(room2.switches.length <= 2, "room 2 switch is small");
+  assert.strictEqual(mergePadRects(room2.switches).length, 1);
+  const room3 = parseLevel(LEVELS[2]);
+  assert.ok(room3.keys.length > 0);
+  assert.ok(room3.timedPads.length > 0);
+  assert.ok(room3.timedPads.length <= 2, "room 3 pad is small");
   assert.notDeepStrictEqual(LEVELS[1].rows, LEVELS[2].rows);
   assert.strictEqual(LEVELS[1].rows[4][5], ".", "room 2 drops through an interior hole");
   assert.strictEqual(LEVELS[1].rows[4][9], "#");
@@ -68,28 +84,107 @@ test("ghost recording stores the walked path", () => {
   assert.ok(Math.abs(last.x - game.player.x) < 0.001);
 });
 
-test("death stamps a ghost and overwrites instead of stacking", () => {
+test("death stamps a ghost and a later death overwrites it with the second path only", () => {
   const game = createGame();
-  dieLeft(game, 240);
+  hold(game, { left: false, right: true, jump: false }, 48);
+  const pathA = game.recording.map((f) => ({
+    x: f.x,
+    y: f.y,
+    vx: f.vx,
+    facing: f.facing,
+  }));
+  assert.ok(pathA.length >= 48);
+  const pathAMaxX = Math.max.apply(
+    null,
+    pathA.map((f) => f.x)
+  );
+  assert.ok(pathAMaxX > game.world.parsed.spawn.tx * TILE + 40);
+  game.kill();
   assert.ok(game.ghost, "first death should stamp a ghost");
-  assert.strictEqual(Array.isArray(game.ghost.frames), true);
-  assert.ok(game.ghost.frames.length > 10);
-  const firstLen = game.ghost.frames.length;
-  const firstLastX = game.ghost.frames[firstLen - 1].x;
+  assert.strictEqual(game.ghost.frames.length, pathA.length);
+  assert.deepStrictEqual(
+    game.ghost.frames.map((f) => ({ x: f.x, y: f.y, vx: f.vx, facing: f.facing })),
+    pathA
+  );
+  const firstGhost = game.ghost;
 
-  hold(game, { left: false, right: true, jump: false }, 35);
-  const midX = game.player.x;
-  dieLeft(game, 300);
-  assert.ok(game.ghost, "second death should still leave exactly one ghost");
-  assert.ok(game.ghost.frames.length > 10);
-  const secondLastX = game.ghost.frames[game.ghost.frames.length - 1].x;
+  let pathB = null;
+  const deathsBefore = game.deaths;
+  for (let i = 0; i < 300; i++) {
+    const secondLife = game.recording.map((f) => ({
+      x: f.x,
+      y: f.y,
+      vx: f.vx,
+      facing: f.facing,
+    }));
+    game.setInput({ left: true, right: false, jump: false });
+    game.step();
+    if (game.justDied || game.deaths > deathsBefore) {
+      pathB = game.ghost.frames.map((f) => ({
+        x: f.x,
+        y: f.y,
+        vx: f.vx,
+        facing: f.facing,
+      }));
+      assert.strictEqual(
+        pathB.length,
+        secondLife.length + 1,
+        "second stamp is the second life plus the death frame"
+      );
+      for (let n = 0; n < secondLife.length; n++) {
+        assert.strictEqual(pathB[n].x, secondLife[n].x);
+        assert.strictEqual(pathB[n].y, secondLife[n].y);
+      }
+      break;
+    }
+  }
+  assert.ok(pathB, "second death should stamp a ghost");
+  assert.notStrictEqual(game.ghost, firstGhost);
+  assert.deepStrictEqual(
+    game.ghost.frames.map((f) => ({ x: f.x, y: f.y, vx: f.vx, facing: f.facing })),
+    pathB,
+    "ghost frames must be exactly the second recording"
+  );
+  assert.notDeepStrictEqual(pathB, pathA);
+  const pathBMaxX = Math.max.apply(
+    null,
+    pathB.map((f) => f.x)
+  );
+  const pathBMinX = Math.min.apply(
+    null,
+    pathB.map((f) => f.x)
+  );
   assert.ok(
-    game.ghost.frames.length !== firstLen ||
-      Math.abs(secondLastX - firstLastX) > 0.5 ||
-      Math.abs(midX - game.world.parsed.spawn.tx * TILE) > 4,
-    "overwrite path should differ from the first stamp"
+    pathBMaxX < pathAMaxX - 16,
+    "second path must not keep the first path's rightmost reach"
+  );
+  assert.ok(pathBMinX < 4 * TILE, "second path should die toward the left thorns");
+
+  for (let i = 0; i < pathA.length; i++) {
+    if (pathA[i].x > pathA[0].x + 24) {
+      const kept = game.ghost.frames.some(
+        (g) => Math.abs(g.x - pathA[i].x) < 0.01 && Math.abs(g.y - pathA[i].y) < 0.01
+      );
+      assert.strictEqual(
+        kept,
+        false,
+        "first-path sample must not remain after the second death"
+      );
+    }
+  }
+
+  let ghostMaxX = -Infinity;
+  for (let i = 0; i < game.ghost.frames.length + 6; i++) {
+    ghostMaxX = Math.max(ghostMaxX, game.ghost.x);
+    game.setInput({ left: false, right: false, jump: false });
+    game.step();
+  }
+  assert.ok(
+    ghostMaxX < pathAMaxX - 16,
+    "replay after overwrite must follow the second path only"
   );
   assert.ok(!game.ghosts, "ghosts must not stack on a list");
+  assert.strictEqual(game.deaths, 2);
 });
 
 test("world resets on death and the new ghost is the only stamp", () => {
@@ -223,7 +318,8 @@ test("timed hold pad stays active after leaving, then expires", () => {
   const game = createGame();
   game.loadRoom(2);
   game.world.keyCollected = true;
-  const pad = game.world.parsed.timedPads[0];
+  const pads = game.world.parsed.timedPads;
+  const pad = pads[pads.length - 1];
   game.player.x = pad.x + 4;
   game.player.y = pad.y - game.player.h + 2;
   game.setInput({ left: false, right: false, jump: false });
@@ -374,11 +470,15 @@ test("rooms 2 and 3 closed doors cannot be vaulted or landed on", () => {
 });
 
 function dropLeft(game) {
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 180; i++) {
     game.setInput({ left: true, right: false, jump: false });
     game.step();
     if (game.player.y > 6 * TILE && game.player.grounded) return;
   }
+}
+
+function onUpperFloor(game) {
+  return game.player.grounded && game.player.y < 5 * TILE;
 }
 
 test("room 2 two-pass win: ghost parks the crate on the switch", () => {
@@ -501,6 +601,121 @@ test("lower routes cannot jump back to the exit after opening the gate", () => {
     } else {
       assert.strictEqual(game.roomComplete, false);
     }
+  }
+});
+
+test("rooms 2 and 3 return jumps cannot climb to the exit on the first life", () => {
+  const upperStand = 4 * TILE - 26;
+  for (const room of [1, 2]) {
+    const game = createGame();
+    game.loadRoom(room);
+    dropLeft(game);
+    assert.ok(game.player.y > 6 * TILE, "room " + room + " should be on the lower route");
+    const lowerY = game.player.y;
+    assert.ok(
+      lowerY - 120 > upperStand + 2,
+      "room " +
+        room +
+        " lower stand " +
+        lowerY.toFixed(1) +
+        " is close enough for a 120px jump to reach upper stand " +
+        upperStand
+    );
+    if (room === 1) {
+      for (let i = 0; i < 30 && game.player.x < 5.6 * TILE; i++) {
+        game.setInput({ left: false, right: true, jump: false });
+        game.step();
+      }
+    }
+    game.setInput({ left: false, right: false, jump: true });
+    game.step();
+    let peakY = game.player.y;
+    for (let i = 0; i < 40; i++) {
+      game.setInput({ left: false, right: false, jump: false });
+      game.step();
+      peakY = Math.min(peakY, game.player.y);
+      if (game.player.grounded) break;
+    }
+    assert.ok(
+      peakY > upperStand + 2,
+      "room " +
+        room +
+        " jump peak " +
+        peakY.toFixed(1) +
+        " must stay below upper stand " +
+        upperStand
+    );
+  }
+
+  // Room 2: park the crate, stay alive on the ledge, jump toward the drop hole.
+  {
+    const game = createGame();
+    game.loadRoom(1);
+    dropLeft(game);
+    for (let i = 0; i < 52; i++) {
+      game.setInput({ left: false, right: true, jump: false });
+      game.step();
+    }
+    for (let i = 0; i < 50; i++) {
+      game.setInput({ left: false, right: false, jump: false });
+      game.step();
+      if (game.world.doorOpen) break;
+    }
+    assert.strictEqual(game.world.doorOpen, true, "crate should hold the door");
+    assert.strictEqual(game.deaths, 0);
+    const startDeaths = game.deaths;
+    let climbed = false;
+    for (let i = 0; i < 200; i++) {
+      const onUpper = onUpperFloor(game);
+      if (onUpper) climbed = true;
+      game.setInput({
+        left: !onUpper,
+        right: onUpper,
+        jump: !onUpper && game.player.grounded,
+      });
+      game.step();
+      if (onUpperFloor(game)) climbed = true;
+      if (game.roomComplete && game.deaths === startDeaths) {
+        assert.fail("room 2 first-life climb reached the exit");
+      }
+      if (game.justDied) break;
+    }
+    assert.strictEqual(climbed, false, "room 2 jump must not land on the upper floor");
+    assert.strictEqual(game.roomComplete, false);
+    assert.ok(game.deaths === startDeaths || !game.roomComplete);
+  }
+
+  // Room 3: touch key and timed pad, then jump-right at the cliff overhang.
+  {
+    const game = createGame();
+    game.loadRoom(2);
+    dropLeft(game);
+    for (let i = 0; i < 200; i++) {
+      game.setInput({ left: true, right: false, jump: false });
+      game.step();
+      if (game.world.doorOpen) break;
+      if (game.justDied) break;
+    }
+    assert.strictEqual(game.world.doorOpen, true, "key and pad should open the door");
+    assert.strictEqual(game.deaths, 0);
+    const startDeaths = game.deaths;
+    let climbed = false;
+    for (let i = 0; i < 220; i++) {
+      if (onUpperFloor(game)) climbed = true;
+      game.setInput({
+        left: false,
+        right: true,
+        jump: game.player.grounded,
+      });
+      game.step();
+      if (onUpperFloor(game)) climbed = true;
+      if (game.roomComplete && game.deaths === startDeaths) {
+        assert.fail("room 3 first-life climb reached the exit");
+      }
+      if (game.justDied) break;
+    }
+    assert.strictEqual(climbed, false, "room 3 jump must not land on the cliff");
+    assert.strictEqual(game.roomComplete, false);
   }
 });
 
