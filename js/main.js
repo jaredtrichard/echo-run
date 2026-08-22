@@ -80,6 +80,13 @@
   window.addEventListener("keyup", function (e) {
     keys[e.code] = false;
   });
+  function clearKeys() {
+    keys = Object.create(null);
+  }
+  window.addEventListener("blur", clearKeys);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) clearKeys();
+  });
   canvas.addEventListener("click", function () {
     canvas.focus();
     if (screen === "title") {
@@ -432,28 +439,25 @@
   }
 
   var lastComplete = false;
+  var STEP_MS = 1000 / 60;
+  var MAX_STEPS = 5;
+  var accumulator = 0;
+  var lastStamp = 0;
 
-  function tick() {
+  function simulate() {
     time += 1;
     if (fade > 0) fade = Math.max(0, fade - 0.03);
     if (shake > 0) shake *= 0.85;
-    if (screen === "title") {
-      drawTitle();
-      requestAnimationFrame(tick);
-      return;
-    }
-    if (screen === "win") {
-      drawWin();
-      requestAnimationFrame(tick);
-      return;
-    }
-
     game.setInput(readInput());
     game.step();
 
     if (game.justDied) {
       shake = 7;
-      spawnBurst(game.player.x + 9, game.player.y + 13, "#cfe4ff", 16);
+      var death =
+        game.ghost && game.ghost.frames.length
+          ? game.ghost.frames[game.ghost.frames.length - 1]
+          : game.player;
+      spawnBurst(death.x + 9, death.y + 13, "#cfe4ff", 16);
     }
     if (game.roomComplete && !lastComplete) {
       spawnBurst(game.player.x + 9, game.player.y + 10, "#ffe08a", 20);
@@ -473,7 +477,9 @@
       }
     }
     if (roomIntro > 0) roomIntro--;
+  }
 
+  function renderPlay() {
     var sx = (Math.random() - 0.5) * shake;
     var sy = (Math.random() - 0.5) * shake;
     ctx.save();
@@ -499,6 +505,29 @@
       ctx.fillRect(0, 0, ER.WIDTH, ER.HEIGHT);
     }
     ctx.restore();
+  }
+
+  function tick(now) {
+    if (!lastStamp) lastStamp = now;
+    var elapsed = now - lastStamp;
+    lastStamp = now;
+    if (elapsed > STEP_MS * MAX_STEPS) elapsed = STEP_MS * MAX_STEPS;
+    accumulator += elapsed;
+
+    if (screen === "title" || screen === "win") {
+      accumulator = 0;
+      time += 1;
+      if (screen === "title") drawTitle();
+      else drawWin();
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    while (accumulator >= STEP_MS && screen === "play") {
+      simulate();
+      accumulator -= STEP_MS;
+    }
+    renderPlay();
     requestAnimationFrame(tick);
   }
 
