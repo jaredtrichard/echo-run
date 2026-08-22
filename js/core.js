@@ -29,69 +29,69 @@
     {
       id: "hold",
       name: "The First Echo",
-      hint: "Move. Die on the pad to stamp a ghost. The ghost holds. You go.",
+      hint: "Die on the pad. The woods keep that path. You walk the open way.",
       door: "hold",
       rows: [
         "##############################",
-        "#............................#",
-        "#............................#",
-        "#............................#",
-        "#............DDD.............#",
-        "#............DDD.............#",
-        "#............DDD.............#",
-        "#............DDD.............#",
-        "#............DDD.............#",
-        "#^.........P.DDD...........E.#",
-        "#HHHHHHHHHH###################",
-        "#............................#",
-        "#............................#",
-        "#............................#",
+        "######.........D........######",
+        "#..............D.............#",
+        "#..............D.............#",
+        "#..............D.............#",
+        "#..............D.............#",
+        "#..............D.............#",
+        "#^.....P.......D...........E.#",
+        "##H###########################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
         "##############################",
       ],
     },
     {
       id: "crate",
       name: "Borrowed Weight",
-      hint: "Drop to the crate ledge. Park the box. The upper path is yours.",
+      hint: "Leave the weight. Take the high path.",
       door: "switch",
       rows: [
         "##############################",
-        "#................DDD.........#",
-        "#................DDD.........#",
-        "#........P.......DDD.......E.#",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
         "#####..#######################",
         "#............................#",
-        "#............................#",
-        "#............................#",
-        "#.....C......................#",
+        "#....C.......................#",
         "#########...##...............#",
         "#............................#",
-        "#^..........................^#",
-        "#........SSS##################",
-        "#............................#",
+        "#^.......^^^................^#",
+        "#........SS###################",
+        "##############################",
+        "##############################",
+        "##############################",
         "##############################",
       ],
     },
     {
       id: "key-timed",
       name: "A Door For Two",
-      hint: "The cliff keeps a key and a ticking pad. Race the echo home.",
+      hint: "Borrow a hand, then hurry.",
       door: "key-timed",
       rows: [
         "##############################",
-        "#................DDD.........#",
-        "#................DDD.........#",
-        "#........P.......DDD.......E.#",
+        "#...............D............#",
+        "#...............D............#",
+        "#........P......D..........E.#",
         "#........#####################",
         "#............................#",
-        "#............................#",
         "#^K..........................#",
-        "#.TTT#########################",
+        "#TT###########################",
         "##############################",
-        "#............................#",
-        "#............................#",
-        "#............................#",
-        "#............................#",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
         "##############################",
       ],
     },
@@ -116,6 +116,98 @@
 
   function tileRect(tx, ty) {
     return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+  }
+
+  function mergePadRects(rects) {
+    if (!rects.length) return [];
+    var sorted = rects.slice().sort(function (a, b) {
+      return a.y - b.y || a.x - b.x;
+    });
+    var out = [];
+    var cur = {
+      x: sorted[0].x,
+      y: sorted[0].y,
+      w: sorted[0].w,
+      h: sorted[0].h,
+    };
+    for (var i = 1; i < sorted.length; i++) {
+      var r = sorted[i];
+      if (r.y === cur.y && r.h === cur.h && r.x === cur.x + cur.w) {
+        cur.w += r.w;
+      } else {
+        out.push(cur);
+        cur = { x: r.x, y: r.y, w: r.w, h: r.h };
+      }
+    }
+    out.push(cur);
+    return out;
+  }
+
+  function doorClusters(door) {
+    var seen = [];
+    var clusters = [];
+    var y, x;
+    for (y = 0; y < ROWS; y++) {
+      seen[y] = [];
+      for (x = 0; x < COLS; x++) seen[y][x] = false;
+    }
+    function flood(sx, sy) {
+      var stack = [[sx, sy]];
+      var minX = sx;
+      var minY = sy;
+      var maxX = sx;
+      var maxY = sy;
+      seen[sy][sx] = true;
+      while (stack.length) {
+        var p = stack.pop();
+        var cx = p[0];
+        var cy = p[1];
+        if (cx < minX) minX = cx;
+        if (cy < minY) minY = cy;
+        if (cx > maxX) maxX = cx;
+        if (cy > maxY) maxY = cy;
+        var n = [
+          [cx + 1, cy],
+          [cx - 1, cy],
+          [cx, cy + 1],
+          [cx, cy - 1],
+        ];
+        for (var i = 0; i < n.length; i++) {
+          var nx = n[i][0];
+          var ny = n[i][1];
+          if (ny < 0 || ny >= ROWS || nx < 0 || nx >= COLS) continue;
+          if (!door[ny][nx] || seen[ny][nx]) continue;
+          seen[ny][nx] = true;
+          stack.push([nx, ny]);
+        }
+      }
+      return {
+        x: minX * TILE,
+        y: minY * TILE,
+        w: (maxX - minX + 1) * TILE,
+        h: (maxY - minY + 1) * TILE,
+        tx: minX,
+        ty: minY,
+        tw: maxX - minX + 1,
+        th: maxY - minY + 1,
+      };
+    }
+    for (y = 0; y < ROWS; y++) {
+      for (x = 0; x < COLS; x++) {
+        if (!door[y][x] || seen[y][x]) continue;
+        clusters.push(flood(x, y));
+      }
+    }
+    return clusters;
+  }
+
+  function cloneFrames(frames) {
+    var out = [];
+    for (var i = 0; i < frames.length; i++) {
+      var f = frames[i];
+      out.push({ x: f.x, y: f.y, vx: f.vx, facing: f.facing });
+    }
+    return out;
   }
 
   function parseLevel(level) {
@@ -179,6 +271,7 @@
       doorMode: level.door,
       solid: solid,
       door: door,
+      doors: doorClusters(door),
       holdPads: holdPads,
       switches: switches,
       timedPads: timedPads,
@@ -428,8 +521,10 @@
   }
 
   function stampGhost(game) {
+    var frames = cloneFrames(game.recording);
+    game.recording = [];
     game.ghost = {
-      frames: game.recording.slice(),
+      frames: frames,
       i: 0,
       x: game.player.x,
       y: game.player.y,
@@ -438,8 +533,8 @@
       vx: 0,
       facing: game.player.facing,
     };
-    if (game.ghost.frames.length) {
-      var last = game.ghost.frames[game.ghost.frames.length - 1];
+    if (frames.length) {
+      var last = frames[frames.length - 1];
       game.ghost.x = last.x;
       game.ghost.y = last.y;
       game.ghost.facing = last.facing;
@@ -622,9 +717,11 @@
     ghostBody: ghostBody,
     TUTORIAL_BEATS: {
       move: "Arrows / WASD move · Space / W / Up jump",
-      die: "Stand on the HOLD pad, then walk into the thorns. Die to stamp a ghost.",
-      wait: "Your ghost is walking your last path. It will hold the pad.",
-      go: "The gate is open. Walk through.",
+      die: "Walk onto the pad, then into the thorns. Die to stamp a ghost.",
+      wait: "Your ghost is walking that path. It will hold the pad.",
+      go: "The way is open. Walk through.",
     },
+    mergePadRects: mergePadRects,
+    doorClusters: doorClusters,
   };
 });
