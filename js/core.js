@@ -29,7 +29,7 @@
     {
       id: "hold",
       name: "The First Echo",
-      hint: "Stand where you want to remain. Then let the woods take you.",
+      hint: "Move. Die on the pad to stamp a ghost. The ghost holds. You go.",
       door: "hold",
       rows: [
         "##############################",
@@ -52,22 +52,22 @@
     {
       id: "crate",
       name: "Borrowed Weight",
-      hint: "Something heavy has to stay behind. You do not.",
+      hint: "Drop to the crate ledge. Park the box. The upper path is yours.",
       door: "switch",
       rows: [
         "##############################",
         "#................DDD.........#",
         "#................DDD.........#",
-        "#................DDD.........#",
-        "#..P.............DDD.........#",
-        "#................DDD.........#",
-        "#................DDD.......E.#",
-        "##########...#################",
+        "#........P.......DDD.......E.#",
+        "#####..#######################",
         "#............................#",
         "#............................#",
         "#............................#",
-        "#.......C...................^#",
-        "#SS###########################",
+        "#.....C......................#",
+        "#########...##...............#",
+        "#............................#",
+        "#^..........................^#",
+        "#........SSS##################",
         "#............................#",
         "##############################",
       ],
@@ -75,22 +75,22 @@
     {
       id: "key-timed",
       name: "A Door For Two",
-      hint: "The key is only a thing on a path. Time it with a ghost.",
+      hint: "The cliff keeps a key and a ticking pad. Race the echo home.",
       door: "key-timed",
       rows: [
         "##############################",
         "#................DDD.........#",
         "#................DDD.........#",
-        "#................DDD.........#",
-        "#..P.............DDD.........#",
-        "#................DDD.........#",
-        "#................DDD.......E.#",
-        "##########...#################",
+        "#........P.......DDD.......E.#",
+        "#........#####################",
+        "#............................#",
+        "#............................#",
+        "#^K..........................#",
+        "#.TTT#########################",
+        "##############################",
         "#............................#",
         "#............................#",
         "#............................#",
-        "#.....K.....................^#",
-        "##############TTT#############",
         "#............................#",
         "##############################",
       ],
@@ -586,6 +586,17 @@
       return false;
     };
 
+    game.tutorialBeat = function () {
+      if (game.roomIndex !== 0) return null;
+      if (game.roomComplete) return "go";
+      if (!game.ghost) {
+        if (game.recording.length < 18) return "move";
+        return "die";
+      }
+      if (!game.world.doorOpen) return "wait";
+      return "go";
+    };
+
     game.loadRoom(0);
     return game;
   }
@@ -609,5 +620,11 @@
     isSolidTile: isSolidTile,
     actorHitsSolid: actorHitsSolid,
     ghostBody: ghostBody,
+    TUTORIAL_BEATS: {
+      move: "Arrows / WASD move · Space / W / Up jump",
+      die: "Stand on the HOLD pad, then walk into the thorns. Die to stamp a ghost.",
+      wait: "Your ghost is walking your last path. It will hold the pad.",
+      go: "The gate is open. Walk through.",
+    },
   };
 });

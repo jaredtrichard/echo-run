@@ -51,6 +51,11 @@ test("levels parse as one-screen rooms", () => {
   assert.strictEqual(parseLevel(LEVELS[1]).crateSpawns.length > 0, true);
   assert.ok(parseLevel(LEVELS[2]).keys.length > 0);
   assert.ok(parseLevel(LEVELS[2]).timedPads.length > 0);
+  assert.notDeepStrictEqual(LEVELS[1].rows, LEVELS[2].rows);
+  assert.strictEqual(LEVELS[1].rows[4][5], ".", "room 2 drops through an interior hole");
+  assert.strictEqual(LEVELS[1].rows[4][9], "#");
+  assert.strictEqual(LEVELS[2].rows[4][1], ".", "room 3 is a left-hand cliff, not a hole");
+  assert.strictEqual(LEVELS[2].rows[4][8], ".");
 });
 
 test("ghost recording stores the walked path", () => {
@@ -226,8 +231,8 @@ test("timed hold pad stays active after leaving, then expires", () => {
   assert.ok(game.world.timedTimer > 0);
   assert.strictEqual(game.world.doorOpen, true);
 
-  game.player.x = 4 * TILE;
-  game.player.y = 4 * TILE;
+  game.player.x = 12 * TILE;
+  game.player.y = 3 * TILE + 6;
   let stillOpen = 0;
   for (let i = 0; i < TIMED_PAD_FRAMES + 10; i++) {
     game.setInput({ left: false, right: false, jump: false });
@@ -284,7 +289,26 @@ function firstPassVault(room, jumpWhen) {
   return { result: landed ? "landed" : "blocked", game: game };
 }
 
-test("room 2 and 3 cannot reach the exit on a first pass along the top", () => {
+test("first room teaches move, die, wait, go", () => {
+  const game = createGame();
+  assert.strictEqual(game.tutorialBeat(), "move");
+  hold(game, { left: false, right: true, jump: false }, 20);
+  assert.strictEqual(game.tutorialBeat(), "die");
+  dieLeft(game, 240);
+  assert.ok(game.ghost);
+  assert.strictEqual(game.tutorialBeat(), "wait");
+  hold(
+    game,
+    { left: false, right: false, jump: false },
+    game.ghost.frames.length + 4
+  );
+  assert.strictEqual(game.world.doorOpen, true);
+  assert.strictEqual(game.tutorialBeat(), "go");
+  game.loadRoom(1);
+  assert.strictEqual(game.tutorialBeat(), null);
+});
+
+test("rooms 2 and 3 cannot reach the exit on a first pass along the top", () => {
   for (const room of [1, 2]) {
     const game = createGame();
     game.loadRoom(room);
@@ -349,70 +373,135 @@ test("rooms 2 and 3 closed doors cannot be vaulted or landed on", () => {
   }
 });
 
-function dropDown(game) {
-  for (let i = 0; i < 90; i++) {
-    game.setInput({ left: false, right: true, jump: false });
+function dropLeft(game) {
+  for (let i = 0; i < 140; i++) {
+    game.setInput({ left: true, right: false, jump: false });
     game.step();
-    if (game.player.y > 8 * TILE && game.player.grounded) return;
+    if (game.player.y > 6 * TILE && game.player.grounded) return;
   }
 }
 
-function jumpUpperGap(game, n) {
-  for (let i = 0; i < n; i++) {
-    const onUpper = game.player.y < 7 * TILE;
-    const nearGap =
-      onUpper &&
-      game.player.grounded &&
-      game.player.x > 8.4 * TILE &&
-      game.player.x < 10.0 * TILE;
-    game.setInput({ left: false, right: true, jump: nearGap });
-    game.step();
-    if (game.roomComplete) return;
-  }
-}
-
-test("room 2 two-pass win: ghost shoves the crate onto the switch", () => {
+test("room 2 two-pass win: ghost parks the crate on the switch", () => {
   const game = createGame();
   game.loadRoom(1);
-  dropDown(game);
-  hold(game, { left: true, right: false, jump: false }, 220);
+  dropLeft(game);
+  assert.ok(game.player.y > 6 * TILE, "should drop onto the crate ledge");
   for (let i = 0; i < 500; i++) {
     game.setInput({ left: false, right: true, jump: false });
     game.step();
     if (game.justDied) break;
   }
   assert.ok(game.ghost, "crate path should end in a death");
-  for (let i = 0; i < game.ghost.frames.length + 8; i++) {
+  for (let i = 0; i < game.ghost.frames.length + 16; i++) {
     game.setInput({ left: false, right: false, jump: false });
     game.step();
-    if (game.world.doorOpen && i > 80) break;
+    if (game.world.doorOpen && i > 40) break;
   }
   assert.strictEqual(game.world.doorOpen, true);
-  jumpUpperGap(game, 140);
-  hold(game, { left: false, right: true, jump: false }, 260);
+  hold(game, { left: false, right: true, jump: false }, 400);
   assert.strictEqual(game.roomComplete, true);
+  assert.strictEqual(game.won, false);
 });
 
 test("room 3 two-pass win: ghost touches key and timed pad", () => {
   const game = createGame();
   game.loadRoom(2);
-  dropDown(game);
-  hold(game, { left: true, right: false, jump: false }, 80);
-  assert.strictEqual(game.world.keyCollected, true);
-  for (let i = 0; i < 500; i++) {
-    game.setInput({ left: false, right: true, jump: false });
+  for (let i = 0; i < 400; i++) {
+    game.setInput({ left: true, right: false, jump: false });
     game.step();
     if (game.justDied) break;
   }
   assert.ok(game.ghost);
-  jumpUpperGap(game, 140);
-  for (let i = 0; i < 400; i++) {
-    game.setInput({ left: false, right: game.world.doorOpen, jump: false });
-    game.step();
-    if (game.roomComplete) break;
-  }
+  hold(
+    game,
+    { left: false, right: false, jump: false },
+    game.ghost.frames.length + 8
+  );
+  assert.strictEqual(game.world.keyCollected, true);
+  assert.ok(game.world.timedTimer > 0);
+  assert.strictEqual(game.world.doorOpen, true);
+  hold(game, { left: false, right: true, jump: false }, 400);
   assert.strictEqual(game.roomComplete, true);
   assert.strictEqual(game.won, true);
+});
+
+test("rooms 2 and 3 cannot be first-pass skipped without a ghost", () => {
+  const plans = [
+    function right(game, i) {
+      return { left: false, right: true, jump: i % 40 < 8 };
+    },
+    function left(game, i) {
+      return { left: true, right: false, jump: false };
+    },
+    function leftThenRight(game, i) {
+      return { left: i < 80, right: i >= 80, jump: false };
+    },
+    function zigzag(game, i) {
+      const phase = Math.floor(i / 70) % 2;
+      return { left: phase === 0, right: phase === 1, jump: i % 25 < 5 };
+    },
+  ];
+  for (const room of [1, 2]) {
+    for (let p = 0; p < plans.length; p++) {
+      const game = createGame();
+      game.loadRoom(room);
+      for (let i = 0; i < 700; i++) {
+        game.setInput(plans[p](game, i));
+        game.step();
+        if (game.roomComplete) break;
+      }
+      assert.ok(
+        !game.roomComplete || game.deaths > 0,
+        "room " + room + " plan " + p + " first-pass skip"
+      );
+      if (game.deaths === 0) {
+        assert.strictEqual(
+          game.roomComplete,
+          false,
+          "room " + room + " plan " + p + " won with zero deaths"
+        );
+        assert.strictEqual(game.ghost, null);
+      }
+    }
+  }
+});
+
+test("lower routes cannot jump back to the exit after opening the gate", () => {
+  for (const room of [1, 2]) {
+    const game = createGame();
+    game.loadRoom(room);
+    dropLeft(game);
+    const goRight = room === 1;
+    for (let i = 0; i < 400; i++) {
+      game.setInput({ left: !goRight, right: goRight, jump: false });
+      game.step();
+      if (game.world.doorOpen) break;
+    }
+    assert.strictEqual(
+      game.world.doorOpen,
+      true,
+      "room " + room + " puzzle should open the gate from below"
+    );
+    const startDeaths = game.deaths;
+    for (let i = 0; i < 220; i++) {
+      game.setInput({
+        left: false,
+        right: true,
+        jump: game.player.grounded && i % 18 === 0,
+      });
+      game.step();
+      if (game.roomComplete && game.deaths === startDeaths) {
+        assert.fail("room " + room + " jumped back to the exit on the same life");
+      }
+      if (game.justDied) break;
+    }
+    if (game.deaths === startDeaths) {
+      assert.strictEqual(game.roomComplete, false);
+      assert.ok(game.player.y > 5 * TILE, "still on the lower route");
+    } else {
+      assert.strictEqual(game.roomComplete, false);
+    }
+  }
 });
 
 console.log("\n" + passed + " tests passed");
