@@ -10,7 +10,7 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background: radial-gradient(ellipse at top, #1a2430 0%, #07090d 70%);
+  background: radial-gradient(ellipse at top, #1a2830 0%, #07090d 70%);
   color: #d7e0d2;
   font-family: Georgia, "Times New Roman", serif;
 }
