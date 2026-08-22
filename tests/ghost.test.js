@@ -470,11 +470,15 @@ test("rooms 2 and 3 closed doors cannot be vaulted or landed on", () => {
 });
 
 function dropLeft(game) {
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 180; i++) {
     game.setInput({ left: true, right: false, jump: false });
     game.step();
     if (game.player.y > 6 * TILE && game.player.grounded) return;
   }
+}
+
+function onUpperFloor(game) {
+  return game.player.grounded && game.player.y < 5 * TILE;
 }
 
 test("room 2 two-pass win: ghost parks the crate on the switch", () => {
@@ -597,6 +601,121 @@ test("lower routes cannot jump back to the exit after opening the gate", () => {
     } else {
       assert.strictEqual(game.roomComplete, false);
     }
+  }
+});
+
+test("rooms 2 and 3 return jumps cannot climb to the exit on the first life", () => {
+  const upperStand = 4 * TILE - 26;
+  for (const room of [1, 2]) {
+    const game = createGame();
+    game.loadRoom(room);
+    dropLeft(game);
+    assert.ok(game.player.y > 6 * TILE, "room " + room + " should be on the lower route");
+    const lowerY = game.player.y;
+    assert.ok(
+      lowerY - 120 > upperStand + 2,
+      "room " +
+        room +
+        " lower stand " +
+        lowerY.toFixed(1) +
+        " is close enough for a 120px jump to reach upper stand " +
+        upperStand
+    );
+    if (room === 1) {
+      for (let i = 0; i < 30 && game.player.x < 5.6 * TILE; i++) {
+        game.setInput({ left: false, right: true, jump: false });
+        game.step();
+      }
+    }
+    game.setInput({ left: false, right: false, jump: true });
+    game.step();
+    let peakY = game.player.y;
+    for (let i = 0; i < 40; i++) {
+      game.setInput({ left: false, right: false, jump: false });
+      game.step();
+      peakY = Math.min(peakY, game.player.y);
+      if (game.player.grounded) break;
+    }
+    assert.ok(
+      peakY > upperStand + 2,
+      "room " +
+        room +
+        " jump peak " +
+        peakY.toFixed(1) +
+        " must stay below upper stand " +
+        upperStand
+    );
+  }
+
+  // Room 2: park the crate, stay alive on the ledge, jump toward the drop hole.
+  {
+    const game = createGame();
+    game.loadRoom(1);
+    dropLeft(game);
+    for (let i = 0; i < 52; i++) {
+      game.setInput({ left: false, right: true, jump: false });
+      game.step();
+    }
+    for (let i = 0; i < 50; i++) {
+      game.setInput({ left: false, right: false, jump: false });
+      game.step();
+      if (game.world.doorOpen) break;
+    }
+    assert.strictEqual(game.world.doorOpen, true, "crate should hold the door");
+    assert.strictEqual(game.deaths, 0);
+    const startDeaths = game.deaths;
+    let climbed = false;
+    for (let i = 0; i < 200; i++) {
+      const onUpper = onUpperFloor(game);
+      if (onUpper) climbed = true;
+      game.setInput({
+        left: !onUpper,
+        right: onUpper,
+        jump: !onUpper && game.player.grounded,
+      });
+      game.step();
+      if (onUpperFloor(game)) climbed = true;
+      if (game.roomComplete && game.deaths === startDeaths) {
+        assert.fail("room 2 first-life climb reached the exit");
+      }
+      if (game.justDied) break;
+    }
+    assert.strictEqual(climbed, false, "room 2 jump must not land on the upper floor");
+    assert.strictEqual(game.roomComplete, false);
+    assert.ok(game.deaths === startDeaths || !game.roomComplete);
+  }
+
+  // Room 3: touch key and timed pad, then jump-right at the cliff overhang.
+  {
+    const game = createGame();
+    game.loadRoom(2);
+    dropLeft(game);
+    for (let i = 0; i < 200; i++) {
+      game.setInput({ left: true, right: false, jump: false });
+      game.step();
+      if (game.world.doorOpen) break;
+      if (game.justDied) break;
+    }
+    assert.strictEqual(game.world.doorOpen, true, "key and pad should open the door");
+    assert.strictEqual(game.deaths, 0);
+    const startDeaths = game.deaths;
+    let climbed = false;
+    for (let i = 0; i < 220; i++) {
+      if (onUpperFloor(game)) climbed = true;
+      game.setInput({
+        left: false,
+        right: true,
+        jump: game.player.grounded,
+      });
+      game.step();
+      if (onUpperFloor(game)) climbed = true;
+      if (game.roomComplete && game.deaths === startDeaths) {
+        assert.fail("room 3 first-life climb reached the exit");
+      }
+      if (game.justDied) break;
+    }
+    assert.strictEqual(climbed, false, "room 3 jump must not land on the cliff");
+    assert.strictEqual(game.roomComplete, false);
   }
 });
 
