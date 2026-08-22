@@ -1,0 +1,8 @@
+{
+  "name": "echo-run",
+  "version": "1.0.0",
+  "description": "A two-pass ghost puzzle-platformer",
+  "scripts": {
+    "test": "node tests/ghost.test.js"
+  }
+}

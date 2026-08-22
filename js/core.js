@@ -1,0 +1,613 @@
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory();
+  } else {
+    root.EchoRun = factory();
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  var TILE = 32;
+  var COLS = 30;
+  var ROWS = 15;
+  var WIDTH = COLS * TILE;
+  var HEIGHT = ROWS * TILE;
+
+  var PLAYER_W = 18;
+  var PLAYER_H = 26;
+  var CRATE_SIZE = 30;
+  var MOVE_SPEED = 3.35;
+  var AIR_SPEED = 3.35;
+  var GRAVITY = 0.42;
+  var JUMP_VEL = -10.05;
+  var MAX_FALL = 11.5;
+  var COYOTE_FRAMES = 6;
+  var JUMP_BUFFER = 8;
+  var TIMED_PAD_FRAMES = 300;
+
+  var LEVELS = [
+    {
+      id: "hold",
+      name: "The First Echo",
+      hint: "Stand where you want to remain. Then let the woods take you.",
+      door: "hold",
+      rows: [
+        "##############################",
+        "#............................#",
+        "#............................#",
+        "#............................#",
+        "#............DDD.............#",
+        "#............DDD.............#",
+        "#............DDD.............#",
+        "#............DDD.............#",
+        "#............DDD.............#",
+        "#^.........P.DDD...........E.#",
+        "#HHHHHHHHHH###################",
+        "#............................#",
+        "#............................#",
+        "#............................#",
+        "##############################",
+      ],
+    },
+    {
+      id: "crate",
+      name: "Borrowed Weight",
+      hint: "Something heavy has to stay behind. You do not.",
+      door: "switch",
+      rows: [
+        "##############################",
+        "#................DDD.........#",
+        "#................DDD.........#",
+        "#................DDD.........#",
+        "#..P.............DDD.........#",
+        "#................DDD.........#",
+        "#................DDD.......E.#",
+        "##########...#################",
+        "#............................#",
+        "#............................#",
+        "#............................#",
+        "#.......C...................^#",
+        "#SS###########################",
+        "#............................#",
+        "##############################",
+      ],
+    },
+    {
+      id: "key-timed",
+      name: "A Door For Two",
+      hint: "The key is only a thing on a path. Time it with a ghost.",
+      door: "key-timed",
+      rows: [
+        "##############################",
+        "#................DDD.........#",
+        "#................DDD.........#",
+        "#................DDD.........#",
+        "#..P.............DDD.........#",
+        "#................DDD.........#",
+        "#................DDD.......E.#",
+        "##########...#################",
+        "#............................#",
+        "#............................#",
+        "#............................#",
+        "#.....K.....................^#",
+        "##############TTT#############",
+        "#............................#",
+        "##############################",
+      ],
+    },
+  ];
+
+  function aabb(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  function overlapX(a, b) {
+    return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  }
+
+  function overlapY(a, b) {
+    return Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  }
+
+  function tileRect(tx, ty) {
+    return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+  }
+
+  function parseLevel(level) {
+    if (level.rows.length !== ROWS) {
+      throw new Error("Level " + level.id + " must have " + ROWS + " rows");
+    }
+    var solid = [];
+    var door = [];
+    var holdPads = [];
+    var switches = [];
+    var timedPads = [];
+    var spikes = [];
+    var crateSpawns = [];
+    var keys = [];
+    var spawn = null;
+    var exit = null;
+
+    for (var y = 0; y < ROWS; y++) {
+      var row = level.rows[y];
+      if (row.length !== COLS) {
+        throw new Error(
+          "Level " + level.id + " row " + y + " length " + row.length
+        );
+      }
+      solid[y] = [];
+      door[y] = [];
+      for (var x = 0; x < COLS; x++) {
+        var ch = row[x];
+        solid[y][x] = ch === "#" || ch === "H" || ch === "S" || ch === "T";
+        door[y][x] = ch === "D";
+        if (ch === "H") holdPads.push(tileRect(x, y));
+        if (ch === "S") switches.push(tileRect(x, y));
+        if (ch === "T") timedPads.push(tileRect(x, y));
+        if (ch === "^") spikes.push(tileRect(x, y));
+        if (ch === "C") {
+          crateSpawns.push({
+            x: x * TILE + (TILE - CRATE_SIZE) / 2,
+            y: y * TILE + TILE - CRATE_SIZE,
+          });
+        }
+        if (ch === "K") {
+          keys.push({
+            x: x * TILE + 8,
+            y: y * TILE + 8,
+            w: 16,
+            h: 16,
+            taken: false,
+          });
+        }
+        if (ch === "P") spawn = { tx: x, ty: y };
+        if (ch === "E") exit = tileRect(x, y);
+      }
+    }
+    if (!spawn || !exit) {
+      throw new Error("Level " + level.id + " needs spawn and exit");
+    }
+    return {
+      id: level.id,
+      name: level.name,
+      hint: level.hint,
+      doorMode: level.door,
+      solid: solid,
+      door: door,
+      holdPads: holdPads,
+      switches: switches,
+      timedPads: timedPads,
+      spikes: spikes,
+      crateSpawns: crateSpawns,
+      keys: keys,
+      spawn: spawn,
+      exit: exit,
+    };
+  }
+
+  function spawnPlayer(spawn) {
+    return {
+      x: spawn.tx * TILE + (TILE - PLAYER_W) / 2,
+      y: spawn.ty * TILE + TILE - PLAYER_H,
+      w: PLAYER_W,
+      h: PLAYER_H,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      grounded: false,
+      coyote: 0,
+      jumpBuf: 0,
+      alive: true,
+    };
+  }
+
+  function cloneKeys(keys) {
+    return keys.map(function (k) {
+      return { x: k.x, y: k.y, w: k.w, h: k.h, taken: false };
+    });
+  }
+
+  function spawnCrates(spawns) {
+    return spawns.map(function (s) {
+      return { x: s.x, y: s.y, w: CRATE_SIZE, h: CRATE_SIZE, vx: 0, vy: 0 };
+    });
+  }
+
+  function createWorld(level) {
+    var parsed = parseLevel(level);
+    return {
+      parsed: parsed,
+      crates: spawnCrates(parsed.crateSpawns),
+      keys: cloneKeys(parsed.keys),
+      keyCollected: false,
+      timedTimer: 0,
+      holdPressed: false,
+      switchPressed: false,
+      timedPressed: false,
+      doorOpen: false,
+    };
+  }
+
+  function resetWorld(world) {
+    world.crates = spawnCrates(world.parsed.crateSpawns);
+    world.keys = cloneKeys(world.parsed.keys);
+    world.keyCollected = false;
+    world.timedTimer = 0;
+    world.holdPressed = false;
+    world.switchPressed = false;
+    world.timedPressed = false;
+    world.doorOpen = false;
+  }
+
+  function isSolidTile(world, tx, ty) {
+    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return true;
+    if (world.parsed.solid[ty][tx]) return true;
+    if (!world.doorOpen && world.parsed.door[ty][tx]) return true;
+    return false;
+  }
+
+  function actorHitsSolid(world, x, y, w, h) {
+    var left = Math.floor(x / TILE);
+    var right = Math.floor((x + w - 0.001) / TILE);
+    var top = Math.floor(y / TILE);
+    var bot = Math.floor((y + h - 0.001) / TILE);
+    for (var ty = top; ty <= bot; ty++) {
+      for (var tx = left; tx <= right; tx++) {
+        if (isSolidTile(world, tx, ty)) return true;
+      }
+    }
+    return false;
+  }
+
+  function resolveAxis(world, actor, axis, cratesAsSolid) {
+    var left = Math.floor(actor.x / TILE);
+    var right = Math.floor((actor.x + actor.w - 0.001) / TILE);
+    var top = Math.floor(actor.y / TILE);
+    var bot = Math.floor((actor.y + actor.h - 0.001) / TILE);
+    var hit = false;
+    var ty, tx, tile, ox, oy;
+    for (ty = top; ty <= bot; ty++) {
+      for (tx = left; tx <= right; tx++) {
+        if (!isSolidTile(world, tx, ty)) continue;
+        tile = tileRect(tx, ty);
+        if (!aabb(actor, tile)) continue;
+        ox = overlapX(actor, tile);
+        oy = overlapY(actor, tile);
+        if (axis === "x") {
+          if (oy < 4 && oy <= ox) continue;
+          hit = true;
+          if (actor.vx > 0) actor.x -= ox;
+          else actor.x += ox;
+          actor.vx = 0;
+        } else {
+          if (ox < 4 && ox <= oy) continue;
+          hit = true;
+          if (actor.vy > 0) {
+            actor.y -= oy;
+            actor.grounded = true;
+          } else {
+            actor.y += oy;
+          }
+          actor.vy = 0;
+        }
+      }
+    }
+    if (cratesAsSolid && world.crates) {
+      for (var i = 0; i < world.crates.length; i++) {
+        var crate = world.crates[i];
+        if (crate === actor) continue;
+        if (!aabb(actor, crate)) continue;
+        ox = overlapX(actor, crate);
+        oy = overlapY(actor, crate);
+        if (axis === "x") {
+          if (oy < 4 && oy <= ox) continue;
+          if (ox <= 0) continue;
+          hit = true;
+          if (actor.vx > 0 || actor.x + actor.w / 2 < crate.x + crate.w / 2) {
+            actor.x -= ox;
+          } else {
+            actor.x += ox;
+          }
+          actor.vx = 0;
+        } else {
+          if (ox < 4 && ox <= oy) continue;
+          if (oy <= 0) continue;
+          hit = true;
+          if (actor.vy >= 0) {
+            actor.y -= oy;
+            actor.grounded = true;
+          } else {
+            actor.y += oy;
+          }
+          actor.vy = 0;
+        }
+      }
+    }
+    return hit;
+  }
+
+  function tryPushCrates(world, mover) {
+    if (!mover) return;
+    for (var i = 0; i < world.crates.length; i++) {
+      var crate = world.crates[i];
+      if (!aabb(mover, crate)) continue;
+      var ox = overlapX(mover, crate);
+      var oy = overlapY(mover, crate);
+      if (oy + 0.5 < ox) continue;
+      if (Math.abs(mover.vx) < 0.35) continue;
+      var push = mover.vx;
+      crate.x += push;
+      crate.vx = push;
+      resolveAxis(world, crate, "x", true);
+      if (aabb(mover, crate) && mover.pushBack) {
+        var extra = overlapX(mover, crate);
+        if (mover.vx > 0) mover.x -= extra;
+        else mover.x += extra;
+        mover.vx = 0;
+      }
+    }
+  }
+
+  function moveDynamic(world, actor, collideCrates, pushCrates) {
+    actor.grounded = false;
+    actor.x += actor.vx;
+    resolveAxis(world, actor, "x", false);
+    if (pushCrates) tryPushCrates(world, actor);
+    if (collideCrates) resolveAxis(world, actor, "x", true);
+    actor.y += actor.vy;
+    resolveAxis(world, actor, "y", collideCrates);
+  }
+
+  function triggerRect(rect) {
+    return { x: rect.x, y: rect.y - 8, w: rect.w, h: rect.h + 8 };
+  }
+
+  function someoneOn(rects, bodies) {
+    for (var i = 0; i < rects.length; i++) {
+      var pad = triggerRect(rects[i]);
+      for (var j = 0; j < bodies.length; j++) {
+        var b = bodies[j];
+        if (!b) continue;
+        if (aabb(b, pad)) return true;
+      }
+    }
+    return false;
+  }
+
+  function ghostBody(game) {
+    if (!game.ghost) return null;
+    return {
+      x: game.ghost.x,
+      y: game.ghost.y,
+      w: game.ghost.w,
+      h: game.ghost.h,
+      vx: game.ghost.vx,
+    };
+  }
+
+  function updateTriggers(game) {
+    var world = game.world;
+    var bodies = [game.player, ghostBody(game)].concat(world.crates);
+    world.holdPressed = someoneOn(world.parsed.holdPads, bodies);
+    world.switchPressed = someoneOn(world.parsed.switches, world.crates);
+    world.timedPressed = someoneOn(world.parsed.timedPads, [
+      game.player,
+      ghostBody(game),
+    ]);
+    if (world.timedPressed) world.timedTimer = TIMED_PAD_FRAMES;
+    else if (world.timedTimer > 0) world.timedTimer--;
+
+    for (var i = 0; i < world.keys.length; i++) {
+      var key = world.keys[i];
+      if (key.taken) continue;
+      if (aabb(game.player, key) || (game.ghost && aabb(ghostBody(game), key))) {
+        key.taken = true;
+        world.keyCollected = true;
+      }
+    }
+
+    if (world.parsed.doorMode === "hold") world.doorOpen = world.holdPressed;
+    else if (world.parsed.doorMode === "switch")
+      world.doorOpen = world.switchPressed;
+    else if (world.parsed.doorMode === "key-timed") {
+      world.doorOpen = world.keyCollected && world.timedTimer > 0;
+    }
+  }
+
+  function hitsSpikes(world, actor) {
+    for (var i = 0; i < world.parsed.spikes.length; i++) {
+      if (aabb(actor, world.parsed.spikes[i])) return true;
+    }
+    if (actor.y > HEIGHT + 8) return true;
+    return false;
+  }
+
+  function stampGhost(game) {
+    game.ghost = {
+      frames: game.recording.slice(),
+      i: 0,
+      x: game.player.x,
+      y: game.player.y,
+      w: PLAYER_W,
+      h: PLAYER_H,
+      vx: 0,
+      facing: game.player.facing,
+    };
+    if (game.ghost.frames.length) {
+      var last = game.ghost.frames[game.ghost.frames.length - 1];
+      game.ghost.x = last.x;
+      game.ghost.y = last.y;
+      game.ghost.facing = last.facing;
+    }
+  }
+
+  function playbackGhost(game) {
+    var g = game.ghost;
+    if (!g || !g.frames.length) return;
+    if (g.i < g.frames.length) {
+      var f = g.frames[g.i++];
+      g.x = f.x;
+      g.y = f.y;
+      g.vx = f.vx;
+      g.facing = f.facing;
+    } else {
+      var last = g.frames[g.frames.length - 1];
+      g.x = last.x;
+      g.y = last.y;
+      g.vx = 0;
+      g.facing = last.facing;
+    }
+  }
+
+  function updatePlayer(game) {
+    var p = game.player;
+    var input = game.input;
+    var speed = p.grounded ? MOVE_SPEED : AIR_SPEED;
+    p.vx = 0;
+    if (input.left) {
+      p.vx -= speed;
+      p.facing = -1;
+    }
+    if (input.right) {
+      p.vx += speed;
+      p.facing = 1;
+    }
+    if (input.jump) p.jumpBuf = JUMP_BUFFER;
+    else if (p.jumpBuf > 0) p.jumpBuf--;
+    if (p.grounded) p.coyote = COYOTE_FRAMES;
+    else if (p.coyote > 0) p.coyote--;
+    if (p.jumpBuf > 0 && p.coyote > 0) {
+      p.vy = JUMP_VEL;
+      p.grounded = false;
+      p.coyote = 0;
+      p.jumpBuf = 0;
+    }
+    p.vy = Math.min(MAX_FALL, p.vy + GRAVITY);
+    p.pushBack = true;
+    moveDynamic(game.world, p, true, true);
+  }
+
+  function updateCrates(game) {
+    var crates = game.world.crates;
+    for (var i = 0; i < crates.length; i++) {
+      var crate = crates[i];
+      crate.vy = Math.min(MAX_FALL, crate.vy + GRAVITY);
+      crate.x += crate.vx;
+      resolveAxis(game.world, crate, "x", true);
+      crate.y += crate.vy;
+      var before = crate.vy;
+      resolveAxis(game.world, crate, "y", true);
+      if (crate.grounded || crate.vy === 0 && before > 0) crate.vx *= 0.6;
+      if (Math.abs(crate.vx) < 0.12) crate.vx = 0;
+    }
+    var ghost = ghostBody(game);
+    if (ghost) {
+      ghost.pushBack = false;
+      tryPushCrates(game.world, ghost);
+    }
+  }
+
+  function createGame() {
+    var game = {
+      roomIndex: 0,
+      world: null,
+      player: null,
+      ghost: null,
+      recording: [],
+      input: { left: false, right: false, jump: false },
+      roomComplete: false,
+      won: false,
+      deaths: 0,
+      tick: 0,
+      justDied: false,
+    };
+
+    game.loadRoom = function (index) {
+      game.roomIndex = index;
+      game.world = createWorld(LEVELS[index]);
+      game.player = spawnPlayer(game.world.parsed.spawn);
+      game.ghost = null;
+      game.recording = [];
+      game.roomComplete = false;
+      game.won = false;
+      game.justDied = false;
+      game.tick = 0;
+    };
+
+    game.setInput = function (input) {
+      game.input.left = !!input.left;
+      game.input.right = !!input.right;
+      game.input.jump = !!input.jump;
+    };
+
+    game.kill = function () {
+      stampGhost(game);
+      game.recording = [];
+      game.deaths += 1;
+      resetWorld(game.world);
+      game.player = spawnPlayer(game.world.parsed.spawn);
+      game.justDied = true;
+    };
+
+    game.step = function () {
+      game.justDied = false;
+      if (game.roomComplete) {
+        game.input.jump = false;
+        return;
+      }
+      game.tick += 1;
+      updatePlayer(game);
+      game.recording.push({
+        x: game.player.x,
+        y: game.player.y,
+        vx: game.player.vx,
+        facing: game.player.facing,
+      });
+      playbackGhost(game);
+      updateCrates(game);
+      updateTriggers(game);
+      if (hitsSpikes(game.world, game.player)) {
+        game.kill();
+        return;
+      }
+      if (aabb(game.player, game.world.parsed.exit)) {
+        game.roomComplete = true;
+        if (game.roomIndex >= LEVELS.length - 1) game.won = true;
+      }
+      game.input.jump = false;
+    };
+
+    game.ghostBlocksPlayer = function () {
+      return false;
+    };
+
+    game.loadRoom(0);
+    return game;
+  }
+
+  return {
+    TILE: TILE,
+    COLS: COLS,
+    ROWS: ROWS,
+    WIDTH: WIDTH,
+    HEIGHT: HEIGHT,
+    PLAYER_W: PLAYER_W,
+    PLAYER_H: PLAYER_H,
+    TIMED_PAD_FRAMES: TIMED_PAD_FRAMES,
+    LEVELS: LEVELS,
+    aabb: aabb,
+    overlapX: overlapX,
+    overlapY: overlapY,
+    parseLevel: parseLevel,
+    createGame: createGame,
+    createWorld: createWorld,
+    isSolidTile: isSolidTile,
+    actorHitsSolid: actorHitsSolid,
+    ghostBody: ghostBody,
+  };
+});
